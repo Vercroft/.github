@@ -15,7 +15,7 @@ All notable changes to this repository are listed here, newest first, in the for
 
 ### Changed
 
-- The README shows at a glance what the repository gives.
+- The README opens with a banner and shows at a glance what the repository gives.
 
 ## [2.1.0]
 

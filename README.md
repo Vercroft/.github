@@ -1,6 +1,9 @@
-<h1 align="center">Vercroft .github</h1>
-
-<p align="center"><b>One gate for every repository.</b></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img src="docs/images/banner-light.svg" alt="Vercroft. One gate for every repository. A hillside with six small houses, each with its own field, and one shared gate with two checks: secret scan, files and credits." width="100%">
+  </picture>
+</p>
 
 <p align="center">
   The checks and default pages that every Vercroft repository shares.<br>
@@ -19,22 +22,22 @@
 
 ## What a repository gets
 
-| | What it does | How it arrives |
-|---|---|---|
-| **Secret scan** | Looks for keys and passwords in the full history | One small workflow file |
-| **Files and credits** | Lets only project files in, and credits people | One step in a job you already have |
-| **Default pages** | [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) | By itself, where a repository has none of its own |
+| | |
+|---|---|
+| **Secret scan** | Looks for keys and passwords in the full history.<br>Arrives as one small workflow file. |
+| **Files and credits** | Lets only project files in, and credits people.<br>Arrives as one step in a job you already have. |
+| **Default pages** | [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).<br>Arrive by themselves, where a repository has none of its own. |
 
 ## How a change reaches every repository
 
 ```mermaid
-flowchart LR
-  P(["Pull request<br>here"]) --> C(["The checks<br>run on it"]) --> R(["A maintainer<br>merges"]) --> T(["Release tag"]) --> U(["Dependabot moves<br>each repository's pin"])
+flowchart TB
+  P(["A pull request here"]) --> C(["The checks run on it"]) --> T(["A maintainer merges<br>and tags a release"]) --> U(["Dependabot moves<br>each repository's pin"])
   classDef sky fill:#24395f,stroke:#24395f,color:#f6f1e4
   classDef field fill:#3b7358,stroke:#3b7358,color:#ffffff
   classDef lamp fill:#ffd27a,stroke:#ffd27a,color:#3a2a10
   class P,C sky
-  class R,T field
+  class T field
   class U lamp
 ```
 
