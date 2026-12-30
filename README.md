@@ -1,25 +1,54 @@
-# Vercroft .github
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img src="docs/images/banner-light.svg" alt="Vercroft. One gate for every repository. A hillside with six small houses, each with its own field, and one shared gate with two checks: secret scan, files and credits." width="100%">
+  </picture>
+</p>
 
-[![CI](https://github.com/Vercroft/.github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vercroft/.github/actions/workflows/ci.yml)
+<p align="center">
+  The checks and default pages that every Vercroft repository shares.<br>
+  Changed once here, then picked up everywhere.
+</p>
 
-Vercroft's shared repository: the reusable full-history secret scan every repository calls, the check for a
-repository's files and credits, and the default [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for
-repositories that have none of their own.
+<p align="center">
+  <a href="#add-the-secret-scan"><b>Add the secret scan</b></a>
+  &nbsp;·&nbsp; <a href="#add-files-and-credits"><b>Add files and credits</b></a>
+  &nbsp;·&nbsp; <a href="CHANGELOG.md">What changed</a>
+</p>
 
-## How a change ships
+<p align="center">
+  <a href="https://github.com/Vercroft/.github/actions/workflows/ci.yml"><img src="https://github.com/Vercroft/.github/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
+
+## What a repository gets
+
+| Part | What it does, and how it arrives |
+|---|---|
+| **Secret scan** | Looks for keys and passwords in the full history.<br>Arrives as one small workflow file. |
+| **Files and credits** | Lets only project files in, and credits people.<br>Arrives as one step in a job you already have.<br>[Read the guide](check-files-and-credits/README.md) |
+| **Default pages** | [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).<br>Arrive by themselves, where a repository has none of its own. |
+
+## How a change reaches every repository
 
 ```mermaid
-flowchart LR
-  P["pull request"] --> C["CI: secret scan, files and credits, zizmor, CodeQL, links"]
-  C --> R["maintainer review and merge"]
-  R --> T["release tag"]
-  T --> U["each repository's Dependabot moves its pin"]
+flowchart TB
+  P(["A pull request here"]) --> C(["The checks run on it"]) --> T(["A maintainer merges<br>and tags a release"]) --> U(["Each repository<br>gets it"])
+  classDef sky fill:#24395f,stroke:#24395f,color:#f6f1e4
+  classDef field fill:#3b7358,stroke:#3b7358,color:#ffffff
+  classDef lamp fill:#ffd27a,stroke:#ffd27a,color:#3a2a10
+  class P,C sky
+  class T field
+  class U lamp
 ```
+
+Dependabot then moves each repository's pin to the new release. The default pages need no release: they apply from `main`.
 
 ## Quick start
 
-Every repository copies this file as `.github/workflows/secret-scan.yml` and keeps its own `.gitleaks.toml` at its root.
-Nothing else is needed. Dependabot keeps the commit SHA and the version comment up to date.
+### Add the secret scan
+
+Copy this file as `.github/workflows/secret-scan.yml` and keep a `.gitleaks.toml` at the repository's root. Nothing
+else is needed.
 
 ```yaml
 name: Secret scan
@@ -41,16 +70,22 @@ jobs:
       contents: read
 ```
 
-GitHub reports the check as `Secret scan / Full history`, and that is the required check. The check name, the file path
-and the inputs are this workflow's interface, so changing any of them is a major version.
+> [!IMPORTANT]
+> The required check is called `Secret scan / Full history`. Its name, the file's path and its inputs stay the same
+> within a major version.
 
-The one input, `runs-on`, is the job's `runs-on` value as JSON (default `'"ubuntu-latest"'`); to pin a runner group,
-add `with:` and `runs-on: '{"group":"my-group","labels":["self-hosted"]}'` to the job.
+<details>
+<summary>Run it on your own runners</summary>
 
-## Files and credits
+The one input, `runs-on`, is the job's `runs-on` value as JSON (default `'"ubuntu-latest"'`). To pin a runner group, add
+`with:` and `runs-on: '{"group":"my-group","labels":["self-hosted"]}'` to the job.
 
-One step in a job that exists already, with no secret and no permission of its own: it uses the job's token to ask
-GitHub what an account is. It reads names, not file contents.
+</details>
+
+### Add files and credits
+
+Add this step to a job you already have. It needs no secret and no permission of its own: it uses the job's token to ask
+GitHub what an account is. It judges files by their names, not by what is in them.
 
 ```yaml
       - uses: actions/checkout@<commit SHA> # <version tag>
@@ -59,15 +94,13 @@ GitHub what an account is. It reads names, not file contents.
         with: { require-noreply: "true" } # "false" where outside work is taken
 ```
 
-Public: add `types: [opened, synchronize, reopened, edited]` under `pull_request`. Your own files go in
-`.github/allowed-files.toml`, each an `[[allow]]` with its exact `path` and a `reason`.
-
-Working on this repository: install the commit hook with `pre-commit install`.
+[Read the guide](check-files-and-credits/README.md) for public repositories and files of your own.
 
 ## More
 
-The rules: [Engineering Practices](https://github.com/Vercroft/engineering-practices). Changes:
-[CHANGELOG.md](CHANGELOG.md).
+- The front page of github.com/Vercroft: [profile/README.md](profile/README.md)
+- The rules behind this: [Engineering Practices](https://github.com/Vercroft/engineering-practices)
+- Working on this repository: [CONTRIBUTING.md](CONTRIBUTING.md), then install the commit hook with `pre-commit install`
 
 ## Licence
 
