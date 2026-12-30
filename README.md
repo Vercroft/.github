@@ -2,14 +2,15 @@
 
 [![CI](https://github.com/Vercroft/.github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vercroft/.github/actions/workflows/ci.yml)
 
-Vercroft's shared repository: the reusable full-history secret scan every repository calls, and the default
-[SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for repositories that have none of their own.
+Vercroft's shared repository: the reusable full-history secret scan every repository calls, the check for a
+repository's files and credits, and the default [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for
+repositories that have none of their own.
 
 ## How a change ships
 
 ```mermaid
 flowchart LR
-  P["pull request"] --> C["CI: secret scan, zizmor, CodeQL, links"]
+  P["pull request"] --> C["CI: secret scan, files and credits, zizmor, CodeQL, links"]
   C --> R["maintainer review and merge"]
   R --> T["release tag"]
   T --> U["each repository's Dependabot moves its pin"]
@@ -45,6 +46,20 @@ and the inputs are this workflow's interface, so changing any of them is a major
 
 The one input, `runs-on`, is the job's `runs-on` value as JSON (default `'"ubuntu-latest"'`); to pin a runner group,
 add `with:` and `runs-on: '{"group":"my-group","labels":["self-hosted"]}'` to the job.
+
+## Files and credits
+
+One step in a job that exists already, with no secret or token. It reads names, not file contents.
+
+```yaml
+      - uses: actions/checkout@<commit SHA> # <version tag>
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: Vercroft/.github/check-files-and-credits@<commit SHA> # <version tag>
+        with: { require-noreply-author: "true" } # "false" where outside work is taken
+```
+
+Public: add `types: [opened, synchronize, reopened, edited]` under `pull_request`. Your own files go in
+`.github/allowed-files.toml`, each an `[[allow]]` with its exact `path` and a `reason`.
 
 Working on this repository: install the commit hook with `pre-commit install`.
 
