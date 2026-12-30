@@ -306,6 +306,7 @@ class Lookup(unittest.TestCase):
         for patch in (
             mock.patch.object(check, "RETRY_WAITS", (0.01, 0.01)),
             mock.patch.object(check, "TIMEOUT", 0.3),
+            mock.patch.object(check, "LONGEST_WAIT", 1),
             mock.patch.dict(os.environ, {"NO_PROXY": "127.0.0.1"}),
         ):
             patch.start()
@@ -355,6 +356,7 @@ class Lookup(unittest.TestCase):
     def test_nothing_else_is_asked(self) -> None:
         for address in (
             "ann@example.com",
+            "12+ann@example.com",
             "an_n@users.noreply.github.com",
             "x+annlee@users.noreply.github.com",
             "../a@users.noreply.github.com",
@@ -378,7 +380,7 @@ class Lookup(unittest.TestCase):
         self.assertEqual(self.is_bot(429, 502, "Bot"), (True, ["/user/12"] * 3))
 
     def test_without_an_answer_the_check_is_not_made(self) -> None:
-        long_wait = {"status": 429, "headers": {"Retry-After": "3600"}}
+        long_wait = {"status": 429, "headers": {"Retry-After": "2"}}
         moved = {"status": 302, "headers": {"Location": "/elsewhere"}}
         for answer, times in ((500, 3), (403, 1), (long_wait, 1), (moved, 1)):
             with self.subTest(answer=answer):
@@ -389,12 +391,17 @@ class Lookup(unittest.TestCase):
                 self.assertNotIn("secret-token", str(raised.exception))
 
     def test_silence_is_no_answer(self) -> None:
+        pool = ThreadPoolExecutor(max_workers=1)
+        self.addCleanup(pool.shutdown)
+        # Closing the socket ends a request that still waits, so a missing time limit fails here
+        # instead of hanging.
         with socket.socket() as silent:
             silent.bind(("127.0.0.1", 0))
             silent.listen(8)
             url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+            asked = pool.submit(check.Accounts(url, "").is_bot, self.NUMBERED)
             with self.assertRaises(check.CannotCheckError):
-                check.Accounts(url, "").is_bot(self.NUMBERED)
+                asked.result(timeout=10)
 
 
 class Dependabot(unittest.TestCase):
