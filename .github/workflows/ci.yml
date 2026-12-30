@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # edited: a changed title or description is checked again.
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -38,11 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Every commit of the pull request is checked.
+          fetch-depth: 0
           persist-credentials: false
       # Only runs the tools: pinned to a version every pinned package has a wheel for.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14.10"
+          python-version-file: pyproject.toml
       # gitleaks scans staged changes, and CI has none; the Secret scan checks scan the full history.
       - name: Run every hook
         env:
@@ -53,6 +57,10 @@ jobs:
             -r .github/requirements/pre-commit.txt -r .github/requirements/zizmor.txt
           export PATH="$RUNNER_TEMP/venv/bin:$PATH"
           pre-commit run --all-files --hook-stage manual --show-diff-on-failure
+      # This repository's own action, from the commit that is being checked.
+      - name: Check files and credits
+        if: ${{ !cancelled() }}
+        uses: $/check-files-and-credits
 
   # The one CI check the ruleset requires for this file (engineering-practices 4.6). `if: always()` so a failed job
   # cannot skip it; it fails unless every job it needs passed or was skipped. tests/test_gate_summary.py fails when a

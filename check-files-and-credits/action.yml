@@ -1,0 +1,31 @@
+name: Check files and credits
+description: >-
+  A repository holds its project files, and a pull request's commits and texts credit people. It reads what kind of
+  account a GitHub noreply address has, with the job's own token; no permission of its own is needed.
+
+inputs:
+  require-noreply:
+    description: >-
+      Every author's, committer's and credited address is a GitHub noreply address, so that nobody's private address
+      gets public. Set "false" where outside work is taken.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # The repository's one range of Python (requires-python in pyproject.toml), leaving the caller's own as it is.
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: python
+      with:
+        python-version-file: ${{ github.action_path }}/../pyproject.toml
+        update-environment: false
+    # The caller checks out with fetch-depth: 0. The script reads the event file itself, so no text of a pull request
+    # reaches a shell.
+    - name: Check files and credits
+      shell: bash
+      env:
+        REQUIRE_NOREPLY: ${{ inputs.require-noreply }}
+        GITHUB_TOKEN: ${{ github.token }}
+        CHECK_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$CHECK_PYTHON" -I "$GITHUB_ACTION_PATH/check.py"'
