@@ -3,8 +3,8 @@
 [project]
 name = "vercroft-github"
 version = "0"
-# The Python of GitHub's Ubuntu 24.04 runner, which runs check-files-and-credits/check.py.
-requires-python = ">=3.12"
+# check-files-and-credits/check.py runs on the version in .python-version, which its action sets up.
+requires-python = ">=3.14"
 
 [tool.ruff]
 line-length = 99  # PEP 8's maximum for a team that agrees on it
@@ -67,7 +67,7 @@ ban-relative-imports = "all"
 docstring-code-format = true
 
 [tool.mypy]
-python_version = "3.12"  # the runner's Python (rule 4.4)
+python_version = "3.14"  # the version in .python-version (rule 4.4)
 files = ["check-files-and-credits", "tests"]
 strict = true
 warn_unreachable = true

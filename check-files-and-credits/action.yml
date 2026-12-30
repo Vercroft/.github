@@ -14,6 +14,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # The repository's one version of Python (.python-version), leaving the caller's own as it is.
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: python
+      with:
+        python-version-file: ${{ github.action_path }}/../.python-version
+        update-environment: false
     # The caller checks out with fetch-depth: 0. The script reads the event file itself, so no text of a pull request
     # reaches a shell.
     - name: Check files and credits
@@ -21,4 +27,5 @@ runs:
       env:
         REQUIRE_NOREPLY: ${{ inputs.require-noreply }}
         GITHUB_TOKEN: ${{ github.token }}
-      run: python3 -I "$GITHUB_ACTION_PATH/check.py"
+        CHECK_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$CHECK_PYTHON" -I "$GITHUB_ACTION_PATH/check.py"'

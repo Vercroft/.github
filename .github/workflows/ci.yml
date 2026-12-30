@@ -46,7 +46,7 @@ jobs:
       # Only runs the tools: pinned to a version every pinned package has a wheel for.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14.10"
+          python-version-file: .python-version
       # gitleaks scans staged changes, and CI has none; the Secret scan checks scan the full history.
       - name: Run every hook
         env:
