@@ -13,6 +13,10 @@ All notable changes to this repository are listed here, newest first, in the for
   account of type Bot is no person (asked with the job's own token); authors, committers and credited people use their
   GitHub noreply address unless `require-noreply` is `false`; branch names begin with a kind.
 
+### Changed
+
+- The README shows at a glance what the repository gives.
+
 ## [2.1.0]
 
 ### Changed
