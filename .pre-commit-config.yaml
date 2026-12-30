@@ -1,5 +1,5 @@
 # Every small check is a hook (engineering-practices docs/required-checks.md): it runs at commit time, and CI's
-# Repository checks job runs every hook once. The hook with stages: [manual] needs a tool most contributors do not
+# Repository checks job runs every hook once. A hook with stages: [manual] needs a tool most contributors do not
 # have; CI runs it.
 minimum_pre_commit_version: "4.4.0"
 default_language_version:
@@ -13,18 +13,40 @@ repos:
         args: [--config=.gitleaks.toml]
   - repo: local
     hooks:
-      - id: gate-summary
-        name: Gate summary judges every CI job
+      - id: tests
+        name: Tests (the gate, and the files and credits check)
         language: unsupported
         entry: python3 -B -m unittest discover -s tests
-        files: ^(\.github/workflows/ci\.yml|tests/)
+        files: ^(\.github/workflows/ci\.yml|check-files-and-credits/|tests/)
         pass_filenames: false
       # zizmor comes from .github/requirements/zizmor.txt (hash-pinned), not from its own hook repository, whose
       # python hook pre-commit would install without hashes.
       - id: zizmor
         name: zizmor
         language: unsupported
-        entry: zizmor --offline .github/workflows
-        files: ^\.github/workflows/
+        entry: zizmor --offline .github/workflows check-files-and-credits
+        files: ^(\.github/workflows|check-files-and-credits)/
+        pass_filenames: false
+        stages: [manual]
+      # ruff and mypy (engineering-practices docs/python.md), from the same hash-pinned requirements.
+      - id: ruff-format
+        name: ruff format
+        language: unsupported
+        entry: ruff format --check
+        types: [python]
+        pass_filenames: false
+        stages: [manual]
+      - id: ruff-check
+        name: ruff check
+        language: unsupported
+        entry: ruff check
+        types: [python]
+        pass_filenames: false
+        stages: [manual]
+      - id: mypy
+        name: mypy
+        language: unsupported
+        entry: mypy
+        types: [python]
         pass_filenames: false
         stages: [manual]

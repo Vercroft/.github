@@ -1,0 +1,87 @@
+# Lint and type settings for this repository's Python (engineering-practices docs/python.md): its shared block, with
+# only python_version, mypy's files and the per-file ignores changed.
+[project]
+name = "vercroft-github"
+version = "0"
+# The Python of GitHub's Ubuntu 24.04 runner, which runs check-files-and-credits/check.py.
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 99  # PEP 8's maximum for a team that agrees on it
+# target-version is read from [project] requires-python
+
+[tool.ruff.lint]
+select = [
+    "F", "E", "W",  # pyflakes, pycodestyle (E402 imports at top, E722 bare except)
+    "I",            # import sorting
+    "N",            # PEP 8 naming
+    "UP",           # current syntax for the minimum Python
+    "B",            # likely bugs (B904 raise from)
+    "SIM",          # simpler equivalents
+    "PTH",          # pathlib, not os.path
+    "RUF",          # ruff's own checks (RUF012 mutable class defaults)
+    "BLE",          # catch-all except only when logged or re-raised
+    "T20",          # no print
+    "LOG",          # logging misuse
+    "PGH",          # blanket suppressions
+    "TID",          # banned APIs, absolute imports
+    "ASYNC",        # blocking calls in async code
+    "PT",           # pytest style
+    "S",            # security (bandit)
+    "D",            # PEP 257 docstrings
+    "PLW0603",      # no global statement
+    "C901",         # McCabe complexity over 10 (rule 5.6)
+    "PLR0911",      # more than 6 returns (rule 5.6)
+    "PLR0913",      # more than 5 arguments (rule 5.6)
+    "PLR0915",      # more than 50 statements (rule 5.6)
+    "PLR2004",      # unnamed value in a comparison (rule 2.2)
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.path".msg = "Use pathlib."
+"sys.path".msg = "Install the project (uv sync); never edit sys.path."
+"threading.Thread".msg = "Use concurrent.futures or asyncio."
+"_thread".msg = "Use concurrent.futures or asyncio."
+"typing.no_type_check".msg = "Fix the types instead."
+
+[tool.ruff.lint.per-file-ignores]
+# Every entry says why. Tests assert (S101), compare with the expected literal (PLR2004), receive
+# pytest's fixtures as arguments (PLR0913), and their names are their documentation (D).
+# They use the standard library's unittest, so its hook needs nothing installed (PT009, PT027), and run
+# git and Python by name (S603, S607).
+"tests/**" = ["S101", "D", "PLR2004", "PLR0913", "PT009", "PT027", "S603", "S607"]
+# Pre-standard code.
+"tests/test_gate_summary.py" = ["E501", "PT018"]
+# The action's entry module: its ordinary output is print (rule 6.4). It runs the runner's git, found on
+# PATH, with its own arguments and the event's commit ids, never through a shell (S603, S607).
+"check-files-and-credits/check.py" = ["T201", "S603", "S607"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.12"  # the runner's Python (rule 4.4)
+files = ["check-files-and-credits", "tests"]
+strict = true
+warn_unreachable = true
+enable_error_code = [
+    "deprecated", "exhaustive-match", "explicit-override", "ignore-without-code",
+    "mutable-override", "possibly-undefined", "redundant-expr", "truthy-bool",
+    "truthy-iterable", "unimported-reveal", "unused-awaitable",
+]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
+strict = true
+filterwarnings = ["error"]  # strict mode does not cover warnings (rule 6.5)
+
+[tool.uv]
+exclude-newer = "7 days"
+no-build = true

@@ -50,7 +50,9 @@ def _gate() -> str:
 def _needs() -> list[str]:
     needs = _field(_gate(), "needs")
     assert needs is not None, f"`{GATE}` has no needs"
-    assert needs.startswith("[") and needs.endswith("]"), "write the gate's needs as one [a, b] list"
+    assert needs.startswith("[") and needs.endswith("]"), (
+        "write the gate's needs as one [a, b] list"
+    )
     return [job.strip() for job in needs[1:-1].split(",")]
 
 
@@ -72,13 +74,17 @@ def _verdict(results: dict[str, str]) -> int:
 class GateSummary(unittest.TestCase):
     def test_the_gate_is_named_for_the_ruleset_and_always_runs(self) -> None:
         gate = _gate()
-        self.assertEqual(_field(gate, "name"), "Gate summary", "the ruleset requires the check by this name")
+        self.assertEqual(
+            _field(gate, "name"), "Gate summary", "the ruleset requires the check by this name"
+        )
         # Without always(), one failed job skips the gate, and a skipped required check is not red.
         self.assertEqual(_field(gate, "if"), "always()")
 
     def test_the_gate_needs_every_other_job(self) -> None:
         missing = sorted(set(_jobs()) - {GATE} - set(_needs()))
-        self.assertEqual(missing, [], f"`{GATE}` does not need {missing}, so nothing requires them to pass")
+        self.assertEqual(
+            missing, [], f"`{GATE}` does not need {missing}, so nothing requires them to pass"
+        )
 
     def test_only_the_gate_has_a_condition(self) -> None:
         conditions = {job: _field(block, "if") for job, block in _jobs().items()}
