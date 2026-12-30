@@ -22,7 +22,7 @@
 
 ## What a repository gets
 
-| | |
+| Part | What it does, and how it arrives |
 |---|---|
 | **Secret scan** | Looks for keys and passwords in the full history.<br>Arrives as one small workflow file. |
 | **Files and credits** | Lets only project files in, and credits people.<br>Arrives as one step in a job you already have. |
@@ -32,7 +32,7 @@
 
 ```mermaid
 flowchart TB
-  P(["A pull request here"]) --> C(["The checks run on it"]) --> T(["A maintainer merges<br>and tags a release"]) --> U(["Dependabot moves<br>each repository's pin"])
+  P(["A pull request here"]) --> C(["The checks run on it"]) --> T(["A maintainer merges<br>and tags a release"]) --> U(["Each repository<br>gets it"])
   classDef sky fill:#24395f,stroke:#24395f,color:#f6f1e4
   classDef field fill:#3b7358,stroke:#3b7358,color:#ffffff
   classDef lamp fill:#ffd27a,stroke:#ffd27a,color:#3a2a10
@@ -41,7 +41,7 @@ flowchart TB
   class U lamp
 ```
 
-The default pages need no tag: they apply from `main`.
+Dependabot then moves each repository's pin to the new release. The default pages need no release: they apply from `main`.
 
 ## Quick start
 
@@ -106,6 +106,7 @@ GitHub what an account is. It judges files by their names, not by what is in the
 
 ## More
 
+- The front page of github.com/Vercroft: [profile/README.md](profile/README.md)
 - The rules behind this: [Engineering Practices](https://github.com/Vercroft/engineering-practices)
 - Working on this repository: [CONTRIBUTING.md](CONTRIBUTING.md), then install the commit hook with `pre-commit install`
 
