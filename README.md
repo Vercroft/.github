@@ -56,7 +56,7 @@ GitHub what an account is. It reads names, not file contents.
       - uses: actions/checkout@<commit SHA> # <version tag>
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: Vercroft/.github/check-files-and-credits@<commit SHA> # <version tag>
-        with: { require-noreply-author: "true" } # "false" where outside work is taken
+        with: { require-noreply: "true" } # "false" where outside work is taken
 ```
 
 Public: add `types: [opened, synchronize, reopened, edited]` under `pull_request`. Your own files go in

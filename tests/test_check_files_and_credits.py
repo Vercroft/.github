@@ -196,18 +196,36 @@ class Identities(unittest.TestCase):
             "noreply@example.com",
             "no-reply@example.com",
             "bot@example.com",
-            "Agent@example.com",
-            "assistant@example.com",
+            "Bot@example.com",
             "12+example[bot]@users.noreply.github.com",
         ):
             with self.subTest(address=address):
                 self.assertEqual(commit_rules(commit(author=address)), [check.RULE_AUTHOR])
                 self.assertEqual(commit_rules(commit(committer=address)), [check.RULE_COMMITTER])
 
-    def test_the_author_address_is_noreply_unless_switched_off(self) -> None:
-        private = commit(author="ann@example.com")
-        self.assertEqual(commit_rules(private), [check.RULE_AUTHOR_ADDRESS])
-        self.assertEqual(commit_rules(private, noreply=False), [])
+    def test_addresses_are_noreply_unless_switched_off(self) -> None:
+        for private, rule in (
+            (commit(author="ann@example.com"), check.RULE_AUTHOR_ADDRESS),
+            (commit(committer="ann@example.com"), check.RULE_COMMITTER_ADDRESS),
+        ):
+            with self.subTest(rule=rule):
+                self.assertEqual(commit_rules(private), [rule])
+                self.assertEqual(commit_rules(private, noreply=False), [])
+
+    def test_a_credited_address_is_noreply_unless_switched_off(self) -> None:
+        line = f"Reviewed{BY}: Ann Lee <ann@example.com>"
+        rule = check.RULE_CREDIT_ADDRESS
+        for found in (
+            commit(trailers=line),
+            commit(message=f"Add a page\n\n{line}\n\nMore."),
+            commit(message=f"Add a page\n\n{MADE} <ann@example.com>"),
+        ):
+            with self.subTest(message=found):
+                self.assertEqual(commit_rules(found), [rule])
+                self.assertEqual(commit_rules(found, noreply=False), [])
+        self.assertEqual(refusals(title=line), [("title", rule)])
+        self.assertEqual(refusals(description=line), [("description", rule)])
+        self.assertEqual(refusals(title=line, description=line, noreply=False), [])
 
     def test_the_two_exact_addresses(self) -> None:
         dependabot, merge = check.DEPENDABOT_EMAIL, check.GITHUB_MERGE_EMAIL
@@ -449,7 +467,7 @@ class Repository(unittest.TestCase):
         self.git(*who, "commit", "--quiet", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def run_check(self, event: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    def run_check(self, event: dict[str, object], **env: str) -> subprocess.CompletedProcess[str]:
         path = self.folder / "event.json"
         path.write_text(json.dumps(event))
         return subprocess.run(
@@ -461,6 +479,7 @@ class Repository(unittest.TestCase):
                 "GITHUB_API_URL": self.api.url,
                 "GITHUB_TOKEN": "secret-token",
                 "NO_PROXY": "127.0.0.1",
+                **env,
             },
             check=False,
             capture_output=True,
@@ -488,6 +507,8 @@ class Repository(unittest.TestCase):
         self.assertIn(f"commit {head[:12]}: {check.RULE_KEY}", done.stdout)
         self.assertNotIn("Shift", done.stdout)
         self.assertNotIn("ann@example.com", done.stdout)
+        done = self.run_check(self.event(base, head), REQUIRE_NOREPLY="false")
+        self.assertNotIn(check.RULE_AUTHOR_ADDRESS, done.stdout)
 
     def test_an_account_is_looked_up_and_the_token_is_not_printed(self) -> None:
         base = self.commit("a", "Start")

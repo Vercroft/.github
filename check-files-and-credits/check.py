@@ -79,7 +79,7 @@ DEPENDABOT_EMAIL: Final = "49699333+dependabot[bot]@users.noreply.github.com"
 DEPENDABOT_SIGN_OFF: Final = "dependabot[bot] <support@github.com>"
 GITHUB_MERGE_EMAIL: Final = "noreply@github.com"
 NOREPLY_DOMAIN: Final = "@users.noreply.github.com"
-ROLE_NAMES: Final = frozenset({"noreply", "no-reply", "bot", "agent", "assistant"})
+ROLE_NAMES: Final = frozenset({"noreply", "no-reply", "bot"})
 
 # The keys git may read at the end of a commit message. The first set names a person.
 PERSON_KEYS: Final = frozenset(
@@ -181,8 +181,10 @@ RULE_STALE: Final = f"is listed in {CALLER_LIST} but matches no file"
 RULE_AUTHOR: Final = "the author is not a person"
 RULE_AUTHOR_ADDRESS: Final = "the author's address is not a GitHub noreply address"
 RULE_COMMITTER: Final = "the committer is not a person"
+RULE_COMMITTER_ADDRESS: Final = "the committer's address is not a GitHub noreply address"
 RULE_KEY: Final = "ends with a key that is not on the list"
 RULE_CREDIT: Final = "has a credit that names no person"
+RULE_CREDIT_ADDRESS: Final = "credits an address that is not a GitHub noreply address"
 RULE_DASH: Final = "contains an em dash or an en dash"
 RULE_LINK: Final = "links to a host that .gitleaks.toml does not allow"
 RULE_BRANCH: Final = "the name does not begin with an allowed kind and a slash"
@@ -195,7 +197,9 @@ MEND: Final[Mapping[str, str]] = {
     RULE_AUTHOR_ADDRESS: "commit again with your GitHub noreply address",
     RULE_COMMITTER: "commit again under a person's own name and address",
     RULE_KEY: "write the line as a sentence, or take it out",
+    RULE_COMMITTER_ADDRESS: "commit again with your GitHub noreply address",
     RULE_CREDIT: 'name a person as "Name <address>", or take the line out',
+    RULE_CREDIT_ADDRESS: "write the person's GitHub noreply address",
     RULE_DASH: "use a hyphen, a colon or a new sentence",
     RULE_LINK: "take the link out, or add its host to the url-host rule of .gitleaks.toml",
     RULE_BRANCH: "rename the branch to <kind>/<name>; kinds: " + ", ".join(sorted(BRANCH_KINDS)),
@@ -352,14 +356,18 @@ def address_of(value: str) -> str:
     return (angled.group(1) if angled else value).strip()
 
 
-def may_be_credited(value: str, author: str, policy: Policy) -> bool:
-    """Pass a person, Dependabot's exact address, or its sign-off in its own commit."""
+def credit_rules(value: str, author: str, policy: Policy) -> Iterator[str]:
+    """Yield what is wrong with whom a credit names."""
     value = value.strip()
-    if address_of(value).lower() == DEPENDABOT_EMAIL:
-        return True
+    address = address_of(value)
+    if address.lower() == DEPENDABOT_EMAIL:
+        return
     if author.lower() == DEPENDABOT_EMAIL and value == DEPENDABOT_SIGN_OFF:
-        return True
-    return is_person(value) and not policy.is_bot(address_of(value))
+        return
+    if not is_person(value) or policy.is_bot(address):
+        yield RULE_CREDIT
+    elif policy.noreply and not address.lower().endswith(NOREPLY_DOMAIN):
+        yield RULE_CREDIT_ADDRESS
 
 
 def identity_rules(commit: Commit, policy: Policy) -> Iterator[str]:
@@ -370,10 +378,11 @@ def identity_rules(commit: Commit, policy: Policy) -> Iterator[str]:
             yield RULE_AUTHOR
         elif policy.noreply and not author.endswith(NOREPLY_DOMAIN):
             yield RULE_AUTHOR_ADDRESS
-    if committer not in (DEPENDABOT_EMAIL, GITHUB_MERGE_EMAIL) and (
-        not is_person(committer) or policy.is_bot(committer)
-    ):
-        yield RULE_COMMITTER
+    if committer not in (DEPENDABOT_EMAIL, GITHUB_MERGE_EMAIL):
+        if not is_person(committer) or policy.is_bot(committer):
+            yield RULE_COMMITTER
+        elif policy.noreply and not committer.endswith(NOREPLY_DOMAIN):
+            yield RULE_COMMITTER_ADDRESS
 
 
 def trailer_rules(commit: Commit, policy: Policy) -> Iterator[str]:
@@ -384,8 +393,7 @@ def trailer_rules(commit: Commit, policy: Policy) -> Iterator[str]:
             continue
         key = key.strip().lower()
         if key in PERSON_KEYS:
-            if not may_be_credited(value, commit.author, policy):
-                yield RULE_CREDIT
+            yield from credit_rules(value, commit.author, policy)
         elif key not in OTHER_KEYS:
             yield RULE_KEY
 
@@ -396,17 +404,12 @@ def credit_line_rules(text: str, policy: Policy, author: str = "") -> Iterator[s
         others = []
         for line in paragraph.split("\n"):
             if credit := CREDIT_LINE.match(line):
-                if not may_be_credited(credit.group(1), author, policy):
-                    yield RULE_CREDIT
+                yield from credit_rules(credit.group(1), author, policy)
             elif line.strip():
                 others.append(line)
         # "Made with ..." is a credit when it stands alone, not inside a paragraph of prose.
-        if (
-            len(others) == 1
-            and MADE_BY_LINE.match(others[0])
-            and not may_be_credited(others[0], author, policy)
-        ):
-            yield RULE_CREDIT
+        if len(others) == 1 and MADE_BY_LINE.match(others[0]):
+            yield from credit_rules(others[0], author, policy)
 
 
 # ------------------------------------------------------------------------ text, links and branches
@@ -613,7 +616,7 @@ def check(environment: Mapping[str, str]) -> list[Refusal]:
     links = None
     if ".gitleaks.toml" in paths:
         links = link_rule(git("show", f"{head}:.gitleaks.toml"))
-    noreply = environment.get("REQUIRE_NOREPLY_AUTHOR", "").strip().lower() != "false"
+    noreply = environment.get("REQUIRE_NOREPLY", "").strip().lower() != "false"
     accounts = Accounts(
         environment.get("GITHUB_API_URL", GITHUB_API), environment.get("GITHUB_TOKEN", "")
     )

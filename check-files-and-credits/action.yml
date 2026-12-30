@@ -4,10 +4,10 @@ description: >-
   account a GitHub noreply address has, with the job's own token; no permission of its own is needed.
 
 inputs:
-  require-noreply-author:
+  require-noreply:
     description: >-
-      Every commit's author address is a GitHub noreply address, so that nobody's private address gets public. Set
-      "false" where outside work is taken.
+      Every author's, committer's and credited address is a GitHub noreply address, so that nobody's private address
+      gets public. Set "false" where outside work is taken.
     required: false
     default: "true"
 
@@ -19,6 +19,6 @@ runs:
     - name: Check files and credits
       shell: bash
       env:
-        REQUIRE_NOREPLY_AUTHOR: ${{ inputs.require-noreply-author }}
+        REQUIRE_NOREPLY: ${{ inputs.require-noreply }}
         GITHUB_TOKEN: ${{ github.token }}
       run: python3 -I "$GITHUB_ACTION_PATH/check.py"
