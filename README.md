@@ -25,7 +25,7 @@
 | Part | What it does, and how it arrives |
 |---|---|
 | **Secret scan** | Looks for keys and passwords in the full history.<br>Arrives as one small workflow file. |
-| **Files and credits** | Lets only project files in, and credits people.<br>Arrives as one step in a job you already have. |
+| **Files and credits** | Lets only project files in, and credits people.<br>Arrives as one step in a job you already have.<br>[Read the guide](check-files-and-credits/README.md) |
 | **Default pages** | [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).<br>Arrive by themselves, where a repository has none of its own. |
 
 ## How a change reaches every repository
@@ -94,15 +94,7 @@ GitHub what an account is. It judges files by their names, not by what is in the
         with: { require-noreply: "true" } # "false" where outside work is taken
 ```
 
-<details>
-<summary>Public repositories, and files of your own</summary>
-
-- In a public repository, add `types: [opened, synchronize, reopened, edited]` under `pull_request`, so that a changed
-  title or description is checked again.
-- A hidden file, a file directly under `.github` or a capital-named document that is not on the shared list goes in
-  `.github/allowed-files.toml`: an `[[allow]]` with its exact `path` and a `reason`.
-
-</details>
+[Read the guide](check-files-and-credits/README.md) for public repositories and files of your own.
 
 ## More
 

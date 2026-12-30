@@ -13,6 +13,7 @@ All notable changes to this repository are listed here, newest first, in the for
   account of type Bot is no person (asked with the job's own token); authors, committers and credited people use their
   GitHub noreply address unless `require-noreply` is `false`; branch names begin with a kind.
 - `profile/README.md`, the front page of the organisation.
+- `check-files-and-credits/README.md`, a guide to the check.
 
 ### Changed
 
