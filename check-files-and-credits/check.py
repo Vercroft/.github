@@ -2,7 +2,8 @@
 
 Everything is judged by what is allowed. On a pull request: the tracked files of its head, its
 commits, title, description and branch name. On any other event: the tracked files of the
-checked-out commit.
+checked-out commit. On a pull request, a GitHub noreply address is looked up at GitHub with the
+job's own token, to see what kind of account it is.
 
 The output names a commit, "title", "description", "branch" or a path, and the rule. It never
 repeats their text.
@@ -11,16 +12,21 @@ Exit codes: 0 everything passes, 1 something is refused, 2 the check could not b
 The composite action beside this file runs it; README.md of this repository says how to add it.
 """
 
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
-from collections.abc import Iterator, Mapping
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
-from typing import Final
+from typing import IO, Final, override
 
 # ------------------------------------------------------------------------------------------- files
 
@@ -106,6 +112,14 @@ OTHER_KEYS: Final = frozenset(
         "tests",
     }
 )
+
+# Asking GitHub what an account is.
+GITHUB_API: Final = "https://api.github.com"
+NUMBER: Final = re.compile(r"[0-9]+")
+LOGIN: Final = re.compile(r"[a-z0-9-]+")
+TIMEOUT: Final = 10.0  # seconds
+RETRY_WAITS: Final = (1.0, 2.0)  # seconds, before the second and the third try
+LONGEST_WAIT: Final = 10  # seconds; a longer Retry-After is not waited for
 
 ADDRESS: Final = re.compile(r"[^<>\s@]+@[^<>\s@]+")
 ANGLE_ADDRESS: Final = re.compile(r"<([^<>]*)>")
@@ -194,6 +208,23 @@ MEND_TEXT: Final = (
 
 class CannotCheckError(Exception):
     """Something the check needs is missing or unreadable."""
+
+
+class NoAnswerError(CannotCheckError):
+    """GitHub did not say what an account is. `after` is set when asking again may help."""
+
+    def __init__(self, why: str, after: int | None = None) -> None:
+        """Keep the reason, which holds no address, and the wait that GitHub asked for."""
+        super().__init__(f"GitHub did not say what an account is: {why}")
+        self.after = after
+
+
+@dataclass(frozen=True, slots=True)
+class Policy:
+    """What the rules about people are told from outside."""
+
+    noreply: bool
+    is_bot: Callable[[str], bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,35 +342,41 @@ def is_person(value: str) -> bool:
     """Whether "Name <address>" or a bare address belongs to a person, told by the address."""
     if "[bot]" in value.lower():
         return False
-    angled = ANGLE_ADDRESS.search(value)
-    address = (angled.group(1) if angled else value).strip()
+    address = address_of(value)
     return bool(ADDRESS.fullmatch(address)) and address.split("@")[0].lower() not in ROLE_NAMES
 
 
-def may_be_credited(value: str, author: str) -> bool:
+def address_of(value: str) -> str:
+    """Take the address out of "Name <address>", or take a bare value as it is."""
+    angled = ANGLE_ADDRESS.search(value)
+    return (angled.group(1) if angled else value).strip()
+
+
+def may_be_credited(value: str, author: str, policy: Policy) -> bool:
     """Pass a person, Dependabot's exact address, or its sign-off in its own commit."""
     value = value.strip()
-    angled = ANGLE_ADDRESS.search(value)
-    if (angled.group(1) if angled else value).lower() == DEPENDABOT_EMAIL:
+    if address_of(value).lower() == DEPENDABOT_EMAIL:
         return True
     if author.lower() == DEPENDABOT_EMAIL and value == DEPENDABOT_SIGN_OFF:
         return True
-    return is_person(value)
+    return is_person(value) and not policy.is_bot(address_of(value))
 
 
-def identity_rules(commit: Commit, *, noreply_author: bool) -> Iterator[str]:
+def identity_rules(commit: Commit, policy: Policy) -> Iterator[str]:
     """Yield the rules that a commit's author and committer break."""
     author, committer = commit.author.lower(), commit.committer.lower()
     if author != DEPENDABOT_EMAIL:
-        if not is_person(author):
+        if not is_person(author) or policy.is_bot(author):
             yield RULE_AUTHOR
-        elif noreply_author and not author.endswith(NOREPLY_DOMAIN):
+        elif policy.noreply and not author.endswith(NOREPLY_DOMAIN):
             yield RULE_AUTHOR_ADDRESS
-    if committer not in (DEPENDABOT_EMAIL, GITHUB_MERGE_EMAIL) and not is_person(committer):
+    if committer not in (DEPENDABOT_EMAIL, GITHUB_MERGE_EMAIL) and (
+        not is_person(committer) or policy.is_bot(committer)
+    ):
         yield RULE_COMMITTER
 
 
-def trailer_rules(commit: Commit) -> Iterator[str]:
+def trailer_rules(commit: Commit, policy: Policy) -> Iterator[str]:
     """Yield the rules broken by what git reads as trailers at the end of the message."""
     for line in commit.trailers.splitlines():
         key, colon, value = line.partition(":")
@@ -347,24 +384,28 @@ def trailer_rules(commit: Commit) -> Iterator[str]:
             continue
         key = key.strip().lower()
         if key in PERSON_KEYS:
-            if not may_be_credited(value, commit.author):
+            if not may_be_credited(value, commit.author, policy):
                 yield RULE_CREDIT
         elif key not in OTHER_KEYS:
             yield RULE_KEY
 
 
-def credit_line_rules(text: str, author: str = "") -> Iterator[str]:
+def credit_line_rules(text: str, policy: Policy, author: str = "") -> Iterator[str]:
     """Yield the rules broken by credit lines anywhere in a text."""
     for paragraph in PARAGRAPH_BREAK.split(text.replace("\r\n", "\n")):
         others = []
         for line in paragraph.split("\n"):
             if credit := CREDIT_LINE.match(line):
-                if not may_be_credited(credit.group(1), author):
+                if not may_be_credited(credit.group(1), author, policy):
                     yield RULE_CREDIT
             elif line.strip():
                 others.append(line)
         # "Made with ..." is a credit when it stands alone, not inside a paragraph of prose.
-        if len(others) == 1 and MADE_BY_LINE.match(others[0]) and not is_person(others[0]):
+        if (
+            len(others) == 1
+            and MADE_BY_LINE.match(others[0])
+            and not may_be_credited(others[0], author, policy)
+        ):
             yield RULE_CREDIT
 
 
@@ -405,22 +446,110 @@ def branch_refusals(branch: str) -> list[Refusal]:
 
 
 def pull_request_refusals(
-    pull: PullRequest, commits: list[Commit], links: LinkRule | None, *, noreply_author: bool
+    pull: PullRequest, commits: list[Commit], links: LinkRule | None, policy: Policy
 ) -> list[Refusal]:
     """Judge the commits, title, description and branch. Dependabot writes its own text."""
     by_dependabot = pull.author == DEPENDABOT_LOGIN
     refused = branch_refusals(pull.branch)
     for commit in commits:
-        rules = [*identity_rules(commit, noreply_author=noreply_author), *trailer_rules(commit)]
+        rules = [*identity_rules(commit, policy), *trailer_rules(commit, policy)]
         if not (by_dependabot and commit.author.lower() == DEPENDABOT_EMAIL):
-            rules += credit_line_rules(commit.message, commit.author)
+            rules += credit_line_rules(commit.message, policy, commit.author)
             rules += text_rules(commit.message, links)
         refused += [Refusal(f"commit {commit.sha[:12]}", rule) for rule in rules]
     if not by_dependabot:
         for where, text in (("title", pull.title), ("description", pull.description)):
-            rules = [*credit_line_rules(text), *text_rules(text, links)]
+            rules = [*credit_line_rules(text, policy), *text_rules(text, links)]
             refused += [Refusal(where, rule) for rule in rules]
     return list(dict.fromkeys(refused))
+
+
+# ------------------------------------------------------------------------------------- accounts
+
+
+def account_path(address: str) -> str | None:
+    """Build the API path for a GitHub noreply address from checked parts, or nothing to ask."""
+    address = address.lower()
+    if address == DEPENDABOT_EMAIL or not address.endswith(NOREPLY_DOMAIN):
+        return None
+    local = address.removesuffix(NOREPLY_DOMAIN)
+    number, plus, _ = local.partition("+")
+    if plus and NUMBER.fullmatch(number):
+        return f"/user/{number}"
+    return f"/users/{local}" if LOGIN.fullmatch(local) else None
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow no redirect: the token goes to the one address it was meant for."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> None:
+        """Leave the 3xx answer as it is, which counts as no answer."""
+
+
+def ask_once(request: urllib.request.Request) -> str | None:
+    """Ask for an account's type. None: there is no such account."""
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(request, timeout=TIMEOUT) as response:
+            return str(json.load(response)["type"])
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == HTTPStatus.NOT_FOUND:
+            return None
+        asked = error.headers.get("Retry-After", "")
+        passing = error.code == HTTPStatus.TOO_MANY_REQUESTS or (
+            error.code >= HTTPStatus.INTERNAL_SERVER_ERROR
+        )
+        after = int(asked) if asked.isdigit() else 0
+        raise NoAnswerError(f"HTTP {error.code}", after if passing else None) from None
+    except (OSError, http.client.HTTPException) as error:
+        raise NoAnswerError(type(error).__name__, 0) from None
+
+
+def account_type(url: str, token: str) -> str | None:
+    """Ask, and after a passing fault ask again, a few times and with a short wait."""
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "check-files-and-credits"},
+    )
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    for wait in RETRY_WAITS:
+        try:
+            return ask_once(request)
+        except NoAnswerError as error:
+            if error.after is None or error.after > LONGEST_WAIT:
+                raise
+            time.sleep(max(wait, error.after))
+    return ask_once(request)
+
+
+class Accounts:
+    """What GitHub says about the accounts of noreply addresses, each asked once."""
+
+    def __init__(self, api_url: str, token: str) -> None:
+        """Take the API's address and the job's token."""
+        self._api_url = api_url.rstrip("/")
+        self._token = token
+        self._bots: dict[str, bool] = {}
+
+    def is_bot(self, address: str) -> bool:
+        """Say whether the address is that of an account of type Bot."""
+        path = account_path(address)
+        if path is None:
+            return False
+        if path not in self._bots:
+            self._bots[path] = account_type(self._api_url + path, self._token) == "Bot"
+        return self._bots[path]
 
 
 # ---------------------------------------------------------------------------------- git and events
@@ -485,8 +614,12 @@ def check(environment: Mapping[str, str]) -> list[Refusal]:
     if ".gitleaks.toml" in paths:
         links = link_rule(git("show", f"{head}:.gitleaks.toml"))
     noreply = environment.get("REQUIRE_NOREPLY_AUTHOR", "").strip().lower() != "false"
+    accounts = Accounts(
+        environment.get("GITHUB_API_URL", GITHUB_API), environment.get("GITHUB_TOKEN", "")
+    )
+    policy = Policy(noreply, accounts.is_bot)
     commits = read_commits(pull.base, pull.head)
-    return refused + pull_request_refusals(pull, commits, links, noreply_author=noreply)
+    return refused + pull_request_refusals(pull, commits, links, policy)
 
 
 def report(refused: list[Refusal]) -> str:

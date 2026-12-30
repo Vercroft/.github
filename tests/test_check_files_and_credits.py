@@ -6,12 +6,17 @@ The names are invented. Run: python3 -B -m unittest discover -s tests
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import override
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent.parent / "check-files-and-credits" / "check.py"
 SPEC = importlib.util.spec_from_file_location("check", SCRIPT)
@@ -46,7 +51,16 @@ def commit(message: str = "Add a page", trailers: str = "", **identity: str) -> 
     return check.Commit("0123456789abcdef", who["author"], who["committer"], trailers, message)
 
 
-def refusals(*commits: object, noreply: bool = True, **pull: str) -> list[tuple[str, str]]:
+def nobody_is_a_bot(_address: str) -> bool:
+    return False
+
+
+def refusals(
+    *commits: object,
+    noreply: bool = True,
+    is_bot: Callable[[str], bool] = nobody_is_a_bot,
+    **pull: str,
+) -> list[tuple[str, str]]:
     """What a pull request with these commits and texts is refused for."""
     event = {
         "base": "b",
@@ -58,13 +72,54 @@ def refusals(*commits: object, noreply: bool = True, **pull: str) -> list[tuple[
         **pull,
     }
     found = check.pull_request_refusals(
-        check.PullRequest(**event), list(commits), LINKS, noreply_author=noreply
+        check.PullRequest(**event), list(commits), LINKS, check.Policy(noreply, is_bot)
     )
     return [(refusal.where, refusal.rule) for refusal in found]
 
 
-def commit_rules(*commits: object, noreply: bool = True) -> list[str]:
-    return [rule for _, rule in refusals(*commits, noreply=noreply)]
+def commit_rules(
+    *commits: object, noreply: bool = True, is_bot: Callable[[str], bool] = nobody_is_a_bot
+) -> list[str]:
+    return [rule for _, rule in refusals(*commits, noreply=noreply, is_bot=is_bot)]
+
+
+class Api:
+    """A stand-in for GitHub on this computer: it answers as told and keeps what it was asked."""
+
+    def __init__(self, test: unittest.TestCase, answers: dict[str, list[object]]) -> None:
+        self.asked: list[str] = []
+        self.tokens: list[str | None] = []
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                api.asked.append(self.path)
+                api.tokens.append(self.headers.get("Authorization"))
+                # Each path's answers in turn, the last one again; an unknown path is not found.
+                queue = answers.get(self.path, [404])
+                answer = queue.pop(0) if len(queue) > 1 else queue[0]
+                status, body, headers = 200, {"type": answer}, {}
+                if isinstance(answer, int):
+                    status, body = answer, {}
+                elif isinstance(answer, dict):
+                    status, body, headers = answer["status"], {}, answer["headers"]
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        pool = ThreadPoolExecutor(max_workers=1)
+        pool.submit(server.serve_forever, 0.01)
+        test.addCleanup(pool.shutdown)
+        test.addCleanup(server.server_close)
+        test.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
 
 
 class Files(unittest.TestCase):
@@ -225,6 +280,105 @@ class TextLinksAndBranch(unittest.TestCase):
                 self.assertEqual(refusals(branch=branch), [("branch", check.RULE_BRANCH)])
 
 
+class Lookup(unittest.TestCase):
+    NUMBERED = "12+example@users.noreply.github.com"
+
+    @override
+    def setUp(self) -> None:
+        for patch in (
+            mock.patch.object(check, "RETRY_WAITS", (0.01, 0.01)),
+            mock.patch.object(check, "TIMEOUT", 0.3),
+            mock.patch.dict(os.environ, {"NO_PROXY": "127.0.0.1"}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def is_bot(self, *answers: object, address: str = NUMBERED) -> tuple[bool, list[str]]:
+        api = Api(self, {"/user/12": list(answers), "/users/annlee": list(answers)})
+        return check.Accounts(api.url, "secret-token").is_bot(address), api.asked
+
+    def test_an_account_of_type_bot_is_refused_wherever_it_stands(self) -> None:
+        def is_bot(address: str) -> bool:
+            return address == self.NUMBERED
+
+        line = f"Reviewed{BY}: Example <{self.NUMBERED}>"
+        for found, rule in (
+            (commit(author=self.NUMBERED), check.RULE_AUTHOR),
+            (commit(committer=self.NUMBERED), check.RULE_COMMITTER),
+            (commit(trailers=line), check.RULE_CREDIT),
+            (commit(message=f"Add a page\n\n{line}\n\nMore."), check.RULE_CREDIT),
+        ):
+            with self.subTest(rule=rule):
+                self.assertEqual(commit_rules(found, is_bot=is_bot), [rule])
+        text = f"{MADE} <{self.NUMBERED}>"
+        self.assertEqual(refusals(is_bot=is_bot, title=text), [("title", check.RULE_CREDIT)])
+        found_there = refusals(is_bot=is_bot, description=text)
+        self.assertEqual(found_there, [("description", check.RULE_CREDIT)])
+
+    def test_dependabot_and_what_is_already_refused_are_not_asked_about(self) -> None:
+        asked: list[str] = []
+
+        def is_bot(address: str) -> bool:
+            asked.append(address)
+            return False
+
+        commit_rules(
+            commit(author=check.DEPENDABOT_EMAIL, committer=check.GITHUB_MERGE_EMAIL),
+            commit(author="bot@example.com", committer=check.DEPENDABOT_EMAIL),
+            is_bot=is_bot,
+        )
+        self.assertEqual(asked, [])
+
+    def test_a_number_is_asked_by_number_and_the_rest_by_login(self) -> None:
+        self.assertEqual(self.is_bot("Bot"), (True, ["/user/12"]))
+        self.assertEqual(self.is_bot("User"), (False, ["/user/12"]))
+        self.assertEqual(self.is_bot("Bot", address=ANN_ADDRESS), (True, ["/users/annlee"]))
+
+    def test_nothing_else_is_asked(self) -> None:
+        for address in (
+            "ann@example.com",
+            "an_n@users.noreply.github.com",
+            "x+annlee@users.noreply.github.com",
+            "../a@users.noreply.github.com",
+            check.DEPENDABOT_EMAIL,
+        ):
+            with self.subTest(address=address):
+                self.assertEqual(self.is_bot("Bot", address=address), (False, []))
+
+    def test_each_account_is_asked_once_with_the_token(self) -> None:
+        api = Api(self, {"/user/12": ["Bot"]})
+        accounts = check.Accounts(api.url, "secret-token")
+        self.assertTrue(accounts.is_bot(self.NUMBERED))
+        self.assertTrue(accounts.is_bot("12+other@users.noreply.github.com"))
+        self.assertEqual(api.asked, ["/user/12"])
+        self.assertEqual(api.tokens, ["Bearer secret-token"])
+
+    def test_an_account_that_is_not_found_passes(self) -> None:
+        self.assertEqual(self.is_bot(404), (False, ["/user/12"]))
+
+    def test_a_passing_fault_is_tried_again(self) -> None:
+        self.assertEqual(self.is_bot(429, 502, "Bot"), (True, ["/user/12"] * 3))
+
+    def test_without_an_answer_the_check_is_not_made(self) -> None:
+        long_wait = {"status": 429, "headers": {"Retry-After": "3600"}}
+        moved = {"status": 302, "headers": {"Location": "/elsewhere"}}
+        for answer, times in ((500, 3), (403, 1), (long_wait, 1), (moved, 1)):
+            with self.subTest(answer=answer):
+                api = Api(self, {"/user/12": [answer]})
+                with self.assertRaises(check.CannotCheckError) as raised:
+                    check.Accounts(api.url, "secret-token").is_bot(self.NUMBERED)
+                self.assertEqual(api.asked, ["/user/12"] * times)
+                self.assertNotIn("secret-token", str(raised.exception))
+
+    def test_silence_is_no_answer(self) -> None:
+        with socket.socket() as silent:
+            silent.bind(("127.0.0.1", 0))
+            silent.listen(8)
+            url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+            with self.assertRaises(check.CannotCheckError):
+                check.Accounts(url, "").is_bot(self.NUMBERED)
+
+
 class Dependabot(unittest.TestCase):
     MESSAGE = f"Bump a {EN_DASH} https://elsewhere.invalid/notes"
     TRAILERS = f"Signed-off{BY}: {check.DEPENDABOT_SIGN_OFF}"
@@ -272,6 +426,7 @@ class Repository(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CEILING_DIRECTORIES": str(self.folder),
         }
+        self.api = Api(self, {"/users/annlee": ["User"]})
         self.git("init", "--quiet", "--initial-branch=main")
         self.assertEqual(Path(self.git("rev-parse", "--show-toplevel")).resolve(), self.repository)
 
@@ -300,7 +455,13 @@ class Repository(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-I", str(SCRIPT)],
             cwd=self.repository,
-            env={**self.env, "GITHUB_EVENT_PATH": str(path)},
+            env={
+                **self.env,
+                "GITHUB_EVENT_PATH": str(path),
+                "GITHUB_API_URL": self.api.url,
+                "GITHUB_TOKEN": "secret-token",
+                "NO_PROXY": "127.0.0.1",
+            },
             check=False,
             capture_output=True,
             text=True,
@@ -327,6 +488,19 @@ class Repository(unittest.TestCase):
         self.assertIn(f"commit {head[:12]}: {check.RULE_KEY}", done.stdout)
         self.assertNotIn("Shift", done.stdout)
         self.assertNotIn("ann@example.com", done.stdout)
+
+    def test_an_account_is_looked_up_and_the_token_is_not_printed(self) -> None:
+        base = self.commit("a", "Start")
+        head = self.commit("b", "Add b")
+        self.api = Api(self, {"/users/annlee": ["Bot"]})
+        done = self.run_check(self.event(base, head))
+        self.assertIn(f"commit {head[:12]}: {check.RULE_AUTHOR}", done.stdout)
+        self.assertEqual(self.api.asked, ["/users/annlee"])
+        self.api = Api(self, {"/users/annlee": [401]})
+        done = self.run_check(self.event(base, head))
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("secret-token", done.stdout + done.stderr)
+        self.assertNotIn("annlee", done.stdout + done.stderr)
 
     def test_another_event_checks_the_files_only(self) -> None:
         self.commit("a", f"a {EN_DASH} b")

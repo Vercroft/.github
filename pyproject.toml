@@ -59,8 +59,9 @@ ban-relative-imports = "all"
 # Pre-standard code.
 "tests/test_gate_summary.py" = ["E501", "PT018"]
 # The action's entry module: its ordinary output is print (rule 6.4). It runs the runner's git, found on
-# PATH, with its own arguments and the event's commit ids, never through a shell (S603, S607).
-"check-files-and-credits/check.py" = ["T201", "S603", "S607"]
+# PATH, with its own arguments and the event's commit ids, never through a shell (S603, S607). It opens
+# the runner's API address followed by checked parts only (S310).
+"check-files-and-credits/check.py" = ["T201", "S310", "S603", "S607"]
 
 [tool.ruff.format]
 docstring-code-format = true

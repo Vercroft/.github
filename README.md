@@ -49,7 +49,8 @@ add `with:` and `runs-on: '{"group":"my-group","labels":["self-hosted"]}'` to th
 
 ## Files and credits
 
-One step in a job that exists already, with no secret or token. It reads names, not file contents.
+One step in a job that exists already, with no secret and no permission of its own: it uses the job's token to ask
+GitHub what an account is. It reads names, not file contents.
 
 ```yaml
       - uses: actions/checkout@<commit SHA> # <version tag>
